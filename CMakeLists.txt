@@ -87,6 +87,10 @@ if (MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
     add_compile_options("$<$<COMPILE_LANGUAGE:C>:/bigobj>")
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/bigobj>")
+    # MSVC and clang-cl enable exceptions by default, but CMake only adds
+    # /EHsc for the MSVC generator. With other generators (e.g. Ninja)
+    # clang-cl defaults to exceptions disabled, which rejects try/catch.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
 endif()
 
 if (LLAMA_STANDALONE)
