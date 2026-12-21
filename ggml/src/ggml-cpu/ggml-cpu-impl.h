@@ -52,13 +52,37 @@ struct ggml_compute_params {
 #endif
 #endif
 
-// __SSE3__ and __SSSE3__ are not defined in MSVC, but SSE3/SSSE3 are present when AVX/AVX2/AVX512 are available
-#if defined(_MSC_VER) && (defined(__AVX__) || defined(__AVX2__) || defined(__AVX512F__))
+// MSVC defines none of the __SSE__..__SSE4_2__ macros for any /arch level,
+// only __AVX__/__AVX2__/__AVX512F__ (verified with cl.exe 14.44).
+// /arch:SSE2 is the default and SSE2 is always available on x64, so define
+// __SSE__/__SSE2__ unconditionally. /arch:SSE4.2 implies SSE3, SSSE3 and
+// SSE4.1; AVX/AVX2/AVX512 imply all of them. Without this the __SSE3__
+// branch of simd-mappings.h and the __SSSE3__ branches of quants.c are
+// never taken on MSVC, and the sse42 variant silently falls back to scalar.
+#if defined(_MSC_VER) && defined(_M_X64)
+#ifndef __SSE__
+#define __SSE__
+#endif
+#ifndef __SSE2__
+#define __SSE2__
+#endif
+#endif
+
+#if defined(_MSC_VER) && (defined(__AVX__) || defined(__AVX2__) || defined(__AVX512F__) || defined(GGML_SSE42))
 #ifndef __SSE3__
 #define __SSE3__
 #endif
 #ifndef __SSSE3__
 #define __SSSE3__
+#endif
+#ifndef __SSE4_1__
+#define __SSE4_1__
+#endif
+#endif
+
+#if defined(_MSC_VER) && defined(GGML_SSE42)
+#ifndef __SSE4_2__
+#define __SSE4_2__
 #endif
 #endif
 
