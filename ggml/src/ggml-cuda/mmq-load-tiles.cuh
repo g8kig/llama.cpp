@@ -5,6 +5,7 @@
 
 #include "mmq-config.cuh"
 #include "quantize-unpack.cuh"
+#include "lop3-sm61.cuh"
 
 // Fused gate/up/GLU: the weight tile alternates chunks of this many up and gate rows, so rows r and r + 8 of an MMA tile (same thread) pair up.
 static constexpr int GGML_CUDA_MMQ_FUSION_ROWS = 8;
@@ -1315,6 +1316,23 @@ template <ggml_type type, int J, bool fallback> static __device__ __forceinline_
         }
 
         const block_iq3_xxs * bxi = (const block_iq3_xxs *) x + kbx0 + i*stride;
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 610
+        const int2      q3_packed = make_int2(get_int_b2(bxi->qs, 2*kqsx+0), get_int_b2(bxi->qs, 2*kqsx+1));
+        const uint8_t * q3        = (const uint8_t *) &q3_packed;
+        const uint32_t  aux32     = get_int_b2(bxi->qs, QK_K/16 + kqsx);
+#pragma unroll
+        for (int l = 0; l < QR3_XXS; ++l) {
+            const int2     grid_pos = make_int2(iq3xxs_grid[q3[2*l+0]], iq3xxs_grid[q3[2*l+1]]);
+            const uint32_t signs8   = ggml_cuda_sm61::sm61_iq3xxs_signs8(aux32 >> (7*l));
+
+            x_qs[i*sram_stride + 8*kqsx + (2*l + 0)] = ggml_cuda_sm61::sm61_negate_pos_s8x4_nibble(grid_pos.x, signs8);
+            x_qs[i*sram_stride + 8*kqsx + (2*l + 1)] = ggml_cuda_sm61::sm61_negate_pos_s8x4_nibble(grid_pos.y, signs8 >> 4);
+        }
+        const int ls = aux32 >> 28;
+        const float d = bxi->d;
+        constexpr bool staggered = ggml_cuda_mmq_get_sram_staggered(type, J, fallback, GGML_PREC_Q8);
+        x_df[i*sram_stride + kqsx + (staggered ? (i/8)%4 : 0)] = (ls*d + d/2)/2;
+#else
 
         const int2 q3_packed = make_int2(get_int_b2(bxi->qs, 2*kqsx+0), get_int_b2(bxi->qs, 2*kqsx+1));
         const uint8_t * q3 = (const uint8_t *) &q3_packed;
@@ -1339,6 +1357,7 @@ template <ggml_type type, int J, bool fallback> static __device__ __forceinline_
         const float d = bxi->d;
         constexpr bool staggered = ggml_cuda_mmq_get_sram_staggered(type, J, fallback, GGML_PREC_Q8);
         x_df[i*sram_stride + kqsx + (staggered ? (i/8)%4 : 0)] = (ls*d + d/2)/2;
+#endif
     }
 }
 
@@ -1367,6 +1386,27 @@ template <ggml_type type, int J, bool fallback> static __device__ __forceinline_
         }
 
         const block_iq3_s * bxi = (const block_iq3_s *) x + kbx0 + i*stride;
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 610
+        const int2      qs_packed       = make_int2(get_int_b2(bxi->qs, 2*kqsx+0), get_int_b2(bxi->qs, 2*kqsx+1));
+        const uint8_t * qs              = (const uint8_t *) &qs_packed;
+        const int       qh              = bxi->qh[kqsx];
+        const int       signs_packed_32 = get_int_b2(bxi->signs, kqsx);
+        const uint8_t * signs_packed_8  = (const uint8_t *) &signs_packed_32;
+#pragma unroll
+        for (int l = 0; l < QR3_S; ++l) {
+            const int2 grid_pos = make_int2(
+                iq3s_grid[qs[2*l+0] | ((qh << (8 - 2*l)) & 0x100)],
+                iq3s_grid[qs[2*l+1] | ((qh << (7 - 2*l)) & 0x100)]);
+            const uint32_t sp = signs_packed_8[l];
+
+            x_qs[i*sram_stride + 8*kqsx + (2*l+0)] = ggml_cuda_sm61::sm61_negate_pos_s8x4_nibble(grid_pos.x, sp);
+            x_qs[i*sram_stride + 8*kqsx + (2*l+1)] = ggml_cuda_sm61::sm61_negate_pos_s8x4_nibble(grid_pos.y, sp >> 4);
+        }
+        const int ls = 1 + 2*((bxi->scales[kqsx/2] >> (((2*kqsx) << 1) & 0x04)) & 0x0F);
+        const float d = bxi->d;
+        constexpr bool staggered = ggml_cuda_mmq_get_sram_staggered(type, J, fallback, GGML_PREC_Q8);
+        x_df[i*sram_stride + kqsx + (staggered ? (i/8)%4 : 0)] = ls*d;
+#else
 
         const int2      qs_packed = make_int2(get_int_b2(bxi->qs, 2*kqsx+0), get_int_b2(bxi->qs, 2*kqsx+1));
         const uint8_t * qs        = (const uint8_t *) &qs_packed;
@@ -1396,6 +1436,7 @@ template <ggml_type type, int J, bool fallback> static __device__ __forceinline_
         const float d = bxi->d;
         constexpr bool staggered = ggml_cuda_mmq_get_sram_staggered(type, J, fallback, GGML_PREC_Q8);
         x_df[i*sram_stride + kqsx + (staggered ? (i/8)%4 : 0)] = ls*d;
+#endif
     }
 }
 
