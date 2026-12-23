@@ -167,8 +167,9 @@ bool ggml_cuda_should_fuse_mul_mat_vec_q(const ggml_tensor * tensor) {
                              (src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16) &&
                              (dst->type  == GGML_TYPE_F32 || dst->type  == GGML_TYPE_BF16);
 
-    // fusion is not universally faster on Pascal
-    if (cc < GGML_CUDA_CC_VOLTA) {
+    // Pascal sm_61: restrict fusion to dense ncols_dst=1 MUL_MAT (exclude MUL_MAT_ID MoE spills and Q3_K 82->92 reg drop).
+    if (cc < GGML_CUDA_CC_VOLTA &&
+            (!GGML_CUDA_CC_IS_NVIDIA(cc) || cc != GGML_CUDA_CC_DP4A || tensor->op != GGML_OP_MUL_MAT || src0->type == GGML_TYPE_Q3_K)) {
         return false;
     }
     //we only support fusion for ncols_dst = 1
