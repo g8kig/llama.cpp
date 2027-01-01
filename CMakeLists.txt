@@ -87,6 +87,8 @@ if (MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
     add_compile_options("$<$<COMPILE_LANGUAGE:C>:/bigobj>")
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/bigobj>")
+    # clang-cl with non-MSVC generators (e.g. Ninja) leaves exceptions disabled unless /EHsc is passed
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
 endif()
 
 if (LLAMA_STANDALONE)
